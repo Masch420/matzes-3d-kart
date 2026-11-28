@@ -3,30 +3,32 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>Matzes 3D Kart – Meilenstein 1</title>
+<title>Matzes 3D Kart – Meilenstein 2</title>
 <style>
 body { margin:0; overflow:hidden; background:#87CEEB; font-family:Arial,sans-serif; touch-action:none; }
-#ui { position:absolute; top:10px; left:10px; color:white; text-shadow:1px 1px 2px #000; z-index:10; }
-#settings { position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.7); color:white; padding:10px; border-radius:8px; z-index:20; display:none; }
-button, select { margin:4px; padding:8px; font-size:16px; }
-#controls { position:absolute; bottom:20px; width:100%; display:flex; justify-content:space-between; padding:0 20px; z-index:15; box-sizing:border-box; }
-.stick-group { display:flex; gap:10px; align-items:center; }
-.ctrl { width:70px; height:70px; background:rgba(255,255,255,0.35); border:2px solid white; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; user-select:none; font-size:18px; }
-#info { position:absolute; bottom:110px; left:10px; color:white; text-shadow:1px 1px 2px #000; font-size:14px; }
+#ui { position:absolute; top:8px; left:8px; color:white; text-shadow:1px 1px 2px #000; z-index:10; font-size:14px; opacity:0.9; }
+#settings, #editorPanel { position:absolute; top:40px; right:8px; background:rgba(0,0,0,0.75); color:white; padding:10px; border-radius:8px; z-index:20; display:none; font-size:14px; }
+button, select { margin:3px; padding:6px; font-size:14px; }
+#controls { position:absolute; bottom:12px; width:100%; display:flex; justify-content:space-between; padding:0 12px; z-index:15; box-sizing:border-box; pointer-events:none; }
+.stick-group { display:flex; gap:6px; align-items:center; pointer-events:auto; }
+.ctrl { width:58px; height:58px; background:rgba(255,255,255,0.25); border:2px solid rgba(255,255,255,0.7); border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; user-select:none; font-size:15px; opacity:0.85; }
+#info { position:absolute; bottom:80px; left:8px; color:white; text-shadow:1px 1px 2px #000; font-size:12px; opacity:0.8; max-width:60%; }
+#modeBtn { position:absolute; top:8px; right:50px; z-index:25; background:rgba(0,0,0,0.5); color:white; border:none; padding:6px 10px; border-radius:6px; }
 </style>
 </head>
 <body>
 <div id="ui">
-  <h2>Matzes 3D Kart</h2>
   <div id="speed">0 km/h</div>
   <div id="drift">Drift: 0</div>
+  <div id="modeLabel">Modus: Rennen</div>
 </div>
-<button id="settingsBtn" style="position:absolute;top:10px;right:10px;z-index:25;">⚙️</button>
+<button id="settingsBtn" style="position:absolute;top:8px;right:8px;z-index:25;background:rgba(0,0,0,0.5);color:white;border:none;padding:6px 10px;border-radius:6px;">⚙️</button>
+<button id="modeBtn">Editor</button>
 <div id="settings">
   <h3>Einstellungen</h3>
   <label>Steuerung:<br>
     <select id="controlScheme">
-      <option value="touch">Touch-Buttons (Dual-Stick)</option>
+      <option value="touch">Touch (Dual-Stick)</option>
       <option value="tilt">Neigung (Gyro)</option>
       <option value="both">Beides</option>
     </select>
@@ -40,29 +42,39 @@ button, select { margin:4px; padding:8px; font-size:16px; }
   <label>KI-Gegner: <input type="number" id="aiCount" value="0" min="0" max="7" style="width:50px"></label><br>
   <button id="closeSettings">Schließen</button>
 </div>
+<div id="editorPanel">
+  <h3>Strecken-Editor</h3>
+  <p>Tippe auf die Strecke, um Punkte zu setzen. Live-Vorschau.</p>
+  <button id="clearTrack">Strecke leeren</button>
+  <button id="saveTrack">Speichern</button>
+  <button id="loadTrack">Laden</button>
+  <button id="closeEditor">Schließen</button>
+</div>
 <div id="controls">
-  <!-- Linker Stick: Lenken nebeneinander -->
   <div class="stick-group">
     <div class="ctrl" id="left">◀</div>
     <div class="ctrl" id="right">▶</div>
   </div>
-  <!-- Rechter Stick: Gas / Bremse / Drift -->
   <div class="stick-group">
     <div class="ctrl" id="gas">GAS</div>
     <div class="ctrl" id="brake">BREMS</div>
     <div class="ctrl" id="driftBtn">DRIFT</div>
   </div>
 </div>
-<div id="info">Dual-Stick: Links lenken, rechts Gas/Bremse/Drift. Daumen nebeneinander!</div>
+<div id="info">Links lenken, rechts Gas/Bremse/Drift. Buttons halbtransparent.</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
-let scene, camera, renderer, kart, track;
+let scene, camera, renderer, kart, trackMesh, borderMesh;
 let speed = 0, maxSpeed = 0.8, accel = 0.015, friction = 0.98;
 let turnSpeed = 0.03, driftPower = 0, isDrifting = false;
 let keys = { gas: false, brake: false, left: false, right: false, drift: false };
 let controlScheme = 'touch';
 let physicsMode = 'arcade';
+let editorMode = false;
+let trackPoints = [];
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
 
 function init() {
   scene = new THREE.Scene();
@@ -70,7 +82,7 @@ function init() {
   scene.fog = new THREE.Fog(0x87CEEB, 50, 200);
 
   camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
-  camera.position.set(0, 5, 10);
+  camera.position.set(0, 8, 15);
 
   renderer = new THREE.WebGLRenderer({antialias:true});
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -81,7 +93,6 @@ function init() {
   scene.add(ambient);
   const dir = new THREE.DirectionalLight(0xffffff, 0.8);
   dir.position.set(50, 100, 50);
-  dir.castShadow = true;
   scene.add(dir);
 
   const groundGeo = new THREE.PlaneGeometry(500, 500);
@@ -91,33 +102,42 @@ function init() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  createTrack();
+  loadDefaultTrack();
   createKart();
   setupControls();
+  setupEditor();
 
   window.addEventListener('resize', onResize);
   animate();
 }
 
-function createTrack() {
-  const points = [];
+function loadDefaultTrack() {
+  trackPoints = [];
   const radiusX = 40, radiusZ = 25;
-  for (let i = 0; i <= 64; i++) {
-    const a = (i / 64) * Math.PI * 2;
-    points.push(new THREE.Vector3(Math.cos(a)*radiusX, 0.1, Math.sin(a)*radiusZ));
+  for (let i = 0; i <= 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    trackPoints.push(new THREE.Vector3(Math.cos(a)*radiusX, 0.1, Math.sin(a)*radiusZ));
   }
-  const curve = new THREE.CatmullRomCurve3(points, true);
+  rebuildTrack();
+}
+
+function rebuildTrack() {
+  if (trackMesh) scene.remove(trackMesh);
+  if (borderMesh) scene.remove(borderMesh);
+  if (trackPoints.length < 4) return;
+
+  const curve = new THREE.CatmullRomCurve3(trackPoints, true);
   const tubeGeo = new THREE.TubeGeometry(curve, 128, 4, 8, true);
   const trackMat = new THREE.MeshLambertMaterial({color: 0x333333});
-  track = new THREE.Mesh(tubeGeo, trackMat);
-  track.receiveShadow = true;
-  scene.add(track);
+  trackMesh = new THREE.Mesh(tubeGeo, trackMat);
+  trackMesh.receiveShadow = true;
+  scene.add(trackMesh);
 
-  const borderMat = new THREE.MeshLambertMaterial({color: 0xff0000});
-  const borderGeo = new THREE.TubeGeometry(curve, 128, 0.3, 8, true);
-  const leftBorder = new THREE.Mesh(borderGeo, borderMat);
-  leftBorder.position.y = 0.3;
-  scene.add(leftBorder);
+  const borderMat = new THREE.MeshLambertMaterial({color: 0xff4444});
+  const borderGeo = new THREE.TubeGeometry(curve, 128, 0.35, 8, true);
+  borderMesh = new THREE.Mesh(borderGeo, borderMat);
+  borderMesh.position.y = 0.3;
+  scene.add(borderMesh);
 }
 
 function createKart() {
@@ -141,18 +161,11 @@ function createKart() {
   const driver = new THREE.Mesh(driverGeo, driverMat);
   driver.position.set(0, 0.7, 0);
   kart.add(driver);
-
   kart.position.set(0, 0, 25);
   scene.add(kart);
 }
 
 function setupControls() {
-  const gas = document.getElementById('gas');
-  const brake = document.getElementById('brake');
-  const left = document.getElementById('left');
-  const right = document.getElementById('right');
-  const drift = document.getElementById('driftBtn');
-
   const set = (el, key) => {
     const on = (e) => { e.preventDefault(); keys[key] = true; };
     const off = (e) => { e.preventDefault(); keys[key] = false; };
@@ -163,11 +176,11 @@ function setupControls() {
     el.addEventListener('mouseup', off);
     el.addEventListener('mouseleave', off);
   };
-  set(gas, 'gas');
-  set(brake, 'brake');
-  set(left, 'left');
-  set(right, 'right');
-  set(drift, 'drift');
+  set(document.getElementById('gas'), 'gas');
+  set(document.getElementById('brake'), 'brake');
+  set(document.getElementById('left'), 'left');
+  set(document.getElementById('right'), 'right');
+  set(document.getElementById('driftBtn'), 'drift');
 
   window.addEventListener('keydown', e => {
     if (e.key === 'ArrowUp' || e.key === 'w') keys.gas = true;
@@ -193,6 +206,61 @@ function setupControls() {
   };
 }
 
+function setupEditor() {
+  document.getElementById('modeBtn').onclick = toggleMode;
+  document.getElementById('closeEditor').onclick = () => document.getElementById('editorPanel').style.display = 'none';
+  document.getElementById('clearTrack').onclick = () => { trackPoints = []; rebuildTrack(); };
+  document.getElementById('saveTrack').onclick = () => {
+    localStorage.setItem('matzesTrack', JSON.stringify(trackPoints.map(p => [p.x, p.y, p.z])));
+    alert('Strecke gespeichert!');
+  };
+  document.getElementById('loadTrack').onclick = () => {
+    const data = localStorage.getItem('matzesTrack');
+    if (data) {
+      trackPoints = JSON.parse(data).map(a => new THREE.Vector3(...a));
+      rebuildTrack();
+      alert('Strecke geladen!');
+    }
+  };
+
+  renderer.domElement.addEventListener('click', onEditorClick);
+  renderer.domElement.addEventListener('touchend', onEditorTouch);
+}
+
+function toggleMode() {
+  editorMode = !editorMode;
+  document.getElementById('modeLabel').textContent = editorMode ? 'Modus: Editor' : 'Modus: Rennen';
+  document.getElementById('modeBtn').textContent = editorMode ? 'Rennen' : 'Editor';
+  document.getElementById('editorPanel').style.display = editorMode ? 'block' : 'none';
+  document.getElementById('controls').style.opacity = editorMode ? '0.3' : '1';
+  if (editorMode) {
+    camera.position.set(0, 30, 0);
+    camera.lookAt(0, 0, 0);
+  }
+}
+
+function onEditorClick(e) {
+  if (!editorMode) return;
+  addPointFromEvent(e.clientX, e.clientY);
+}
+function onEditorTouch(e) {
+  if (!editorMode || e.changedTouches.length === 0) return;
+  const t = e.changedTouches[0];
+  addPointFromEvent(t.clientX, t.clientY);
+}
+function addPointFromEvent(cx, cy) {
+  mouse.x = (cx / window.innerWidth) * 2 - 1;
+  mouse.y = -(cy / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObjects(scene.children.filter(o => o.geometry && o.geometry.type === 'PlaneGeometry'));
+  if (intersects.length) {
+    const p = intersects[0].point.clone();
+    p.y = 0.1;
+    trackPoints.push(p);
+    rebuildTrack();
+  }
+}
+
 function updatePhysics() {
   if (physicsMode === 'arcade') {
     maxSpeed = 0.9; accel = 0.02; turnSpeed = 0.035;
@@ -202,6 +270,7 @@ function updatePhysics() {
 }
 
 function updateKart(dt) {
+  if (editorMode) return;
   if (keys.gas) speed = Math.min(speed + accel, maxSpeed);
   if (keys.brake) speed = Math.max(speed - accel*1.5, -maxSpeed*0.4);
   speed *= friction;
@@ -210,9 +279,7 @@ function updateKart(dt) {
     isDrifting = true;
     driftPower = Math.min(driftPower + 0.02, 1);
   } else {
-    if (isDrifting && driftPower > 0.5) {
-      speed = Math.min(speed + 0.3, maxSpeed*1.3);
-    }
+    if (isDrifting && driftPower > 0.5) speed = Math.min(speed + 0.3, maxSpeed*1.3);
     isDrifting = false;
     driftPower *= 0.95;
   }
