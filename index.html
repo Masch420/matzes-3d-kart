@@ -9,9 +9,10 @@ body { margin:0; overflow:hidden; background:#87CEEB; font-family:Arial,sans-ser
 #ui { position:absolute; top:10px; left:10px; color:white; text-shadow:1px 1px 2px #000; z-index:10; }
 #settings { position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.7); color:white; padding:10px; border-radius:8px; z-index:20; display:none; }
 button, select { margin:4px; padding:8px; font-size:16px; }
-#controls { position:absolute; bottom:20px; width:100%; display:flex; justify-content:space-around; z-index:15; }
-.ctrl { width:80px; height:80px; background:rgba(255,255,255,0.3); border:2px solid white; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; user-select:none; }
-#info { position:absolute; bottom:120px; left:10px; color:white; text-shadow:1px 1px 2px #000; }
+#controls { position:absolute; bottom:20px; width:100%; display:flex; justify-content:space-between; padding:0 20px; z-index:15; box-sizing:border-box; }
+.stick-group { display:flex; gap:10px; align-items:center; }
+.ctrl { width:70px; height:70px; background:rgba(255,255,255,0.35); border:2px solid white; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; user-select:none; font-size:18px; }
+#info { position:absolute; bottom:110px; left:10px; color:white; text-shadow:1px 1px 2px #000; font-size:14px; }
 </style>
 </head>
 <body>
@@ -25,7 +26,7 @@ button, select { margin:4px; padding:8px; font-size:16px; }
   <h3>Einstellungen</h3>
   <label>Steuerung:<br>
     <select id="controlScheme">
-      <option value="touch">Touch-Buttons</option>
+      <option value="touch">Touch-Buttons (Dual-Stick)</option>
       <option value="tilt">Neigung (Gyro)</option>
       <option value="both">Beides</option>
     </select>
@@ -40,13 +41,19 @@ button, select { margin:4px; padding:8px; font-size:16px; }
   <button id="closeSettings">Schließen</button>
 </div>
 <div id="controls">
-  <div class="ctrl" id="left">◀</div>
-  <div class="ctrl" id="gas">GAS</div>
-  <div class="ctrl" id="brake">BREMS</div>
-  <div class="ctrl" id="right">▶</div>
-  <div class="ctrl" id="driftBtn">DRIFT</div>
+  <!-- Linker Stick: Lenken nebeneinander -->
+  <div class="stick-group">
+    <div class="ctrl" id="left">◀</div>
+    <div class="ctrl" id="right">▶</div>
+  </div>
+  <!-- Rechter Stick: Gas / Bremse / Drift -->
+  <div class="stick-group">
+    <div class="ctrl" id="gas">GAS</div>
+    <div class="ctrl" id="brake">BREMS</div>
+    <div class="ctrl" id="driftBtn">DRIFT</div>
+  </div>
 </div>
-<div id="info">Touch-Steuerung aktiv. Gas halten, Lenken, Drift für Mini-Turbo.</div>
+<div id="info">Dual-Stick: Links lenken, rechts Gas/Bremse/Drift. Daumen nebeneinander!</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -70,7 +77,6 @@ function init() {
   renderer.shadowMap.enabled = true;
   document.body.appendChild(renderer.domElement);
 
-  // Light
   const ambient = new THREE.AmbientLight(0xffffff, 0.6);
   scene.add(ambient);
   const dir = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -78,7 +84,6 @@ function init() {
   dir.castShadow = true;
   scene.add(dir);
 
-  // Ground
   const groundGeo = new THREE.PlaneGeometry(500, 500);
   const groundMat = new THREE.MeshLambertMaterial({color: 0x228B22});
   const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -86,13 +91,8 @@ function init() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // Procedural oval track
   createTrack();
-
-  // Kart
   createKart();
-
-  // Controls
   setupControls();
 
   window.addEventListener('resize', onResize);
@@ -113,7 +113,6 @@ function createTrack() {
   track.receiveShadow = true;
   scene.add(track);
 
-  // Borders
   const borderMat = new THREE.MeshLambertMaterial({color: 0xff0000});
   const borderGeo = new THREE.TubeGeometry(curve, 128, 0.3, 8, true);
   const leftBorder = new THREE.Mesh(borderGeo, borderMat);
@@ -123,14 +122,12 @@ function createTrack() {
 
 function createKart() {
   kart = new THREE.Group();
-  // Body
   const bodyGeo = new THREE.BoxGeometry(1.2, 0.4, 2);
   const bodyMat = new THREE.MeshLambertMaterial({color: 0xff0000});
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.position.y = 0.4;
   body.castShadow = true;
   kart.add(body);
-  // Wheels
   const wheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.2, 16);
   const wheelMat = new THREE.MeshLambertMaterial({color: 0x111111});
   [[-0.6,0.3,0.7],[0.6,0.3,0.7],[-0.6,0.3,-0.7],[0.6,0.3,-0.7]].forEach(p => {
@@ -139,7 +136,6 @@ function createKart() {
     w.position.set(...p);
     kart.add(w);
   });
-  // Driver (simple)
   const driverGeo = new THREE.SphereGeometry(0.25);
   const driverMat = new THREE.MeshLambertMaterial({color: 0xffcc00});
   const driver = new THREE.Mesh(driverGeo, driverMat);
@@ -157,19 +153,22 @@ function setupControls() {
   const right = document.getElementById('right');
   const drift = document.getElementById('driftBtn');
 
-  const set = (el, key, val) => {
-    el.addEventListener('touchstart', e => { e.preventDefault(); keys[key]=val; });
-    el.addEventListener('touchend', e => { e.preventDefault(); keys[key]=false; });
-    el.addEventListener('mousedown', () => keys[key]=val);
-    el.addEventListener('mouseup', () => keys[key]=false);
+  const set = (el, key) => {
+    const on = (e) => { e.preventDefault(); keys[key] = true; };
+    const off = (e) => { e.preventDefault(); keys[key] = false; };
+    el.addEventListener('touchstart', on, {passive:false});
+    el.addEventListener('touchend', off);
+    el.addEventListener('touchcancel', off);
+    el.addEventListener('mousedown', on);
+    el.addEventListener('mouseup', off);
+    el.addEventListener('mouseleave', off);
   };
-  set(gas, 'gas', true);
-  set(brake, 'brake', true);
-  set(left, 'left', true);
-  set(right, 'right', true);
-  set(drift, 'drift', true);
+  set(gas, 'gas');
+  set(brake, 'brake');
+  set(left, 'left');
+  set(right, 'right');
+  set(drift, 'drift');
 
-  // Keyboard for desktop
   window.addEventListener('keydown', e => {
     if (e.key === 'ArrowUp' || e.key === 'w') keys.gas = true;
     if (e.key === 'ArrowDown' || e.key === 's') keys.brake = true;
@@ -203,55 +202,42 @@ function updatePhysics() {
 }
 
 function updateKart(dt) {
-  // Acceleration
   if (keys.gas) speed = Math.min(speed + accel, maxSpeed);
   if (keys.brake) speed = Math.max(speed - accel*1.5, -maxSpeed*0.4);
   speed *= friction;
 
-  // Drift
   if (keys.drift && Math.abs(speed) > 0.2) {
     isDrifting = true;
     driftPower = Math.min(driftPower + 0.02, 1);
-    turnSpeed *= 1.4;
   } else {
     if (isDrifting && driftPower > 0.5) {
-      // Mini-Turbo
       speed = Math.min(speed + 0.3, maxSpeed*1.3);
     }
     isDrifting = false;
     driftPower *= 0.95;
   }
 
-  // Steering
   let steer = 0;
   if (keys.left) steer -= 1;
   if (keys.right) steer += 1;
-  if (controlScheme === 'tilt' || controlScheme === 'both') {
-    // Placeholder for device orientation – would use DeviceOrientationEvent
-  }
-  kart.rotation.y -= steer * turnSpeed * (speed > 0 ? 1 : -0.5);
+  const effectiveTurn = isDrifting ? turnSpeed * 1.5 : turnSpeed;
+  kart.rotation.y -= steer * effectiveTurn * (speed > 0 ? 1 : -0.5);
 
-  // Move
   const dir = new THREE.Vector3(Math.sin(kart.rotation.y), 0, Math.cos(kart.rotation.y));
   kart.position.add(dir.multiplyScalar(speed * 60 * dt));
-
-  // Keep on ground
   kart.position.y = 0.2;
 
-  // Camera follow
   const camOffset = new THREE.Vector3(0, 4, -8).applyAxisAngle(new THREE.Vector3(0,1,0), kart.rotation.y);
   camera.position.lerp(kart.position.clone().add(camOffset), 0.1);
   camera.lookAt(kart.position.clone().add(new THREE.Vector3(0,1,0)));
 
-  // UI
   document.getElementById('speed').textContent = Math.round(Math.abs(speed)*120) + ' km/h';
   document.getElementById('drift').textContent = 'Drift: ' + Math.round(driftPower*100) + '%';
 }
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = 1/60;
-  updateKart(dt);
+  updateKart(1/60);
   renderer.render(scene, camera);
 }
 
